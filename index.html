@@ -213,7 +213,7 @@ const journal = pid => activity.filter(a=>a.person_id===pid).slice(0,15).map(a=>
 
 /* ---------- Onglet À traiter ---------- */
 function renderInbox(){
-  const list=pending().filter(visible).sort((a,b)=>new Date(a.created_at)-new Date(b.created_at));
+  const list=pending().filter(visible).sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)); // plus récents en haut
   const waiting=people.filter(p=>p.status==="reponse_envoyee"&&visible(p));
   const card=p=>{
     const cs=candidatesFor(p).slice(0,3), c=p.school_city;
@@ -267,7 +267,7 @@ function renderPeople(){
   const t = d ? tplFor(d, ws) : null;
   const tplInfo = !d ? "" : d.prefilled ? `<div class="pair" style="display:block;margin:0 0 10px">✨ Planning pré-rempli depuis ${d.prefilled} personne(s) de ${esc(d.school)} ${esc(d.school_year)} — ajuste si besoin.</div>`
     : t ? `<div class="pair part" style="display:block;margin:0 0 10px">💡 Des personnes de ${esc(d.school)} ${esc(d.school_year)} ont déjà un planning. <button class="sec" id="tpl" style="padding:2px 8px">Appliquer ce planning</button></div>` : "";
-  const shown = people.filter(visible);
+  const shown = people.filter(visible).sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)); // plus récents en haut
   $app.innerHTML = header() + `<main>${filterBar()}
   <div class="card"><div class="bar"><b>Inscrits (${shown.length}/${people.length})</b><button id="new">+ Nouvelle personne</button></div>
     <div class="list">${shown.map(p=>`<span class="chip ${d&&d.id===p.id?"on":""}" data-edit="${p.id}">${matches.some(m=>m.person_a===p.id||m.person_b===p.id)?"🤝":hsBoth(p)} ${esc(fullName(p))} <small style="color:inherit;opacity:.7">· ${(ST[p.status]||"").split(" ")[0]} ${p.school?esc(p.school)+" · ":""}${esc(p.school_city)}${p.company_city?" / "+esc(p.company_city):""}${p.assigned_to?" · "+esc(p.assigned_to):""}</small> <b class="xdel" data-del="${p.id}" title="Supprimer" style="margin-left:6px;opacity:.6">✕</b></span>`).join("")||'<span class="mut">Personne pour l\'instant.</span>'}</div></div>
