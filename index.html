@@ -46,6 +46,9 @@ tr.pick td.name{background:var(--okbg)}tr.sum td.c{height:14px}.free{background:
 .kpi{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px}.kpi b{display:block;font-size:26px;color:var(--ec)}
 .bars div{display:flex;align-items:center;gap:8px;margin:3px 0}.bars i{display:block;height:14px;background:var(--co);border-radius:4px;min-width:2px}
 .jr{font-size:12px;border-left:3px solid var(--bd);padding:2px 0 2px 10px;margin:4px 0}
+table.sch{width:100%;table-layout:fixed;min-width:900px}table.sch td.name{width:150px;min-width:150px}table.sch th:first-child{width:150px}
+table.sch td.c{width:auto;min-width:0;height:34px}table.sch th{padding:2px 0;text-align:center;overflow:hidden}table.sch th.mo{text-align:left;padding-left:3px;text-transform:capitalize;font-size:11px;font-weight:600}
+table.sch .ms{border-left:2px solid var(--mut)}table.sch td.now{box-shadow:inset 0 0 0 2px var(--co)}
 @media(max-width:700px){header{padding:8px 10px}main{padding:10px}.card{padding:12px}td.name{min-width:130px}h1{font-size:16px}button.tab{padding:6px 8px}}
 </style>
 </head>
@@ -176,7 +179,7 @@ function header(){
   ${t("inbox","À traiter",n)}${t("personnes","Inscrits")}${t("matchs","Matchs",matches.length)}${t("stats","Chiffres")}${t("calendrier","Calendrier")}${t("ecoles","Écoles")}
   <span style="flex:1"></span><label class="mut" title="Comment contacter les inscrits quand tu cliques sur un bouton de message">Contacter par <select id="chan">${Object.entries(CHAN).map(([k,v])=>`<option value="${k}" ${chan===k?"selected":""}>${v}</option>`).join("")}</select></label><span class="mut">${esc(who)||""}</span><button class="sec" id="help" title="Comment ça marche ?">?</button>
   <button class="sec" id="setpw" title="Protéger ton lien par un mot de passe">🔒 Mot de passe</button>
-  ${["personnes","calendrier"].includes(tab)?`<button class="sec" id="py">◀</button><b>${yearLabel()}</b><button class="sec" id="ny">▶</button>`:""}
+  ${["personnes","calendrier","ecoles"].includes(tab)?`<button class="sec" id="py">◀</button><b>${yearLabel()}</b><button class="sec" id="ny">▶</button>`:""}
   </header>${showHelp?helpBox():""}`;
 }
 function helpBox(){ return `<main style="padding-bottom:0"><div class="card" style="border-color:var(--co)"><b>Comment ça marche</b><ol style="margin:8px 0 0;padding-left:20px;line-height:1.7"><li>Quelqu'un s'inscrit sur cohabite.fr : sa fiche arrive ici toute seule, dans <b>À traiter</b>.</li><li>Clique <b>✉️ Répondre</b> : le message est prêt, il ne reste qu'à l'envoyer.</li><li>Ouvre <b>match possible</b> : si deux alternants ne sont jamais dans la ville en même temps, clique <b>✓ Valider ce match</b>.</li><li>Suis ensuite le match dans l'onglet <b>Matchs</b>, jusqu'au logement. Les statuts se mettent à jour tout seuls.</li></ol><div class="bar" style="margin:10px 0 0"><button class="sec" id="helpclose">Compris</button></div></div></main>`; }
@@ -438,19 +441,43 @@ function renderMatches(){
 function bars(entries){ const max=Math.max(1,...entries.map(e=>e[1])); return `<div class="bars">${entries.map(([l,n])=>`<div><span style="width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(l)}</span><i style="width:${Math.max(2,n/max*180)}px"></i><b>${n}</b></div>`).join("")||'<span class="mut">—</span>'}</div>`; }
 function count(arr,f){ const m={}; arr.forEach(x=>{const k=f(x)||"—"; m[k]=(m[k]||0)+1}); return Object.entries(m).sort((a,b)=>b[1]-a[1]); }
 /* ---------- Calendriers d'écoles : mémoire sans nom, conservée après suppression des fiches ---------- */
+let schoolQ = "";
 async function renderSchools(){
   const list = await rpc("pa_calendars");
   if (tab !== "ecoles") return;
-  const fr = t => new Date(t).toLocaleDateString("fr-FR",{day:"numeric",month:"short",timeZone:"UTC"});
-  const periods = weeks => { const out=[]; for (const t of weeks.map(w=>Date.parse(w)).sort((a,b)=>a-b)) {
-      const l=out[out.length-1]; if (l && t-l[1]===7*DAY) l[1]=t; else out.push([t,t]); }
-    return out.map(([a,b])=>fr(a)+" au "+fr(b+4*DAY)).join(" ; "); };
-  const groups = new Map(); for (const c of list) { const k=c.school_key+"|"+c.city_key; if(!groups.has(k)) groups.set(k,[]); groups.get(k).push(c); }
-  $app.innerHTML = header()+`<main><p class="mut">Calendrier de chaque école, par promo et par année, sans aucun nom. Il reste même si la fiche est supprimée. Périodes : semaines à l'école.</p>
-    ${[...groups.values()].map(g=>`<div class="card" style="margin-bottom:12px"><b>${esc(g[0].school)}</b> <span class="mut">· ${esc(g[0].city)}</span>
-      ${g.map(c=>`<div style="margin-top:10px"><b>${c.promo?"Promo "+esc(c.promo):"Promo non précisée"}</b> · ${c.academic_year}-${c.academic_year+1} · ${c.weeks.length} sem.${c.reliable?"":" · <b>à confirmer</b>"}<br><span class="mut">${periods(c.weeks)}</span></div>`).join("")}</div>`).join("")
-    || '<div class="card">Aucun calendrier enregistré.</div>'}</main>`;
+  // Les 52 ou 53 lundis de l'année scolaire choisie.
+  const weeks = []; const end = Date.UTC(yearStart+1,7,26);
+  let t = Date.UTC(yearStart,8,1); t -= ((new Date(t).getUTCDay()+6)%7)*DAY;
+  for (; t < end; t += 7*DAY) weeks.push(new Date(t).toISOString().slice(0,10));
+  // Un mois = celui du jeudi de la semaine.
+  const months = []; for (const w of weeks) { const m = new Date(Date.parse(w)+3*DAY).toLocaleDateString("fr-FR",{month:"short",timeZone:"UTC"});
+    const l = months[months.length-1]; if (l && l.m===m) l.n++; else months.push({m,n:1,first:w}); }
+  const starts = new Set(months.map(m=>m.first));
+  const today = iso(mondayOf(new Date()));
+  const fr = w => new Date(w).toLocaleDateString("fr-FR",{day:"numeric",month:"short",timeZone:"UTC"});
+  const cls = (w,on) => "c"+(on?" p":"")+(starts.has(w)?" ms":"")+(w===today?" now":"");
+
+  const draw = () => {
+    const groups = new Map();
+    for (const c of list) { if (c.academic_year !== yearStart || !norm(c.school+" "+c.city).includes(norm(schoolQ))) continue;
+      const k = c.school_key+"|"+c.city_key; if (!groups.has(k)) groups.set(k,[]); groups.get(k).push(c); }
+    document.getElementById("sc_list").innerHTML = [...groups.values()].map(g => {
+      const seen = {};
+      const rows = g.map(c => { const set = new Set(c.weeks); const n = seen[c.promo] = (seen[c.promo]||0)+1;
+        return `<tr><td class="name"><b>${c.promo?"Promo "+esc(c.promo):"Promo ?"}</b>${n>1?` <small>version ${n}</small>`:""}<br><small>${c.weeks.length} sem. à l'école${c.reliable?"":' · <span class="late">à confirmer</span>'}</small></td>${
+          weeks.map(w=>`<td class="${cls(w,set.has(w))}" title="Semaine du ${fr(w)} : ${set.has(w)?"école":"pas à l'école"}"></td>`).join("")}</tr>`; }).join("");
+      return `<div class="card"><div class="bar"><b style="font-size:16px">${esc(g[0].school)}</b><span class="mut">${esc(g[0].city)}</span></div>
+        <div class="cal"><table class="sch"><tr><th></th>${months.map(m=>`<th class="mo" colspan="${m.n}">${m.m}</th>`).join("")}</tr>
+        <tr><th></th>${weeks.map(w=>`<th class="${starts.has(w)?"ms":""}">${+w.slice(8)}</th>`).join("")}</tr>${rows}</table></div></div>`;
+    }).join("") || `<div class="card">Aucun calendrier ${schoolQ?"pour cette recherche":"pour "+yearLabel()} .</div>`;
+  };
+
+  $app.innerHTML = header()+`<main><div class="bar"><input id="sc_q" placeholder="Chercher une école ou une ville" value="${esc(schoolQ)}" style="min-width:260px">
+    <span class="leg"><i style="background:var(--ec)"></i>à l'école<i style="background:transparent;border:1px solid var(--bd)"></i>pas à l'école<i style="border:2px solid var(--co)"></i>cette semaine</span></div>
+    <p><small>Mémoire sans aucun nom : un calendrier reste même si la fiche est supprimée. Le chiffre est le lundi de la semaine.</small></p><div id="sc_list"></div></main>`;
   bindHeader();
+  document.getElementById("sc_q").oninput = e => { schoolQ = e.target.value; draw(); };
+  draw();
 }
 function renderStats(){
   const rep=people.filter(p=>p.replied_at); const avgH=rep.length?rep.reduce((s,p)=>s+(new Date(p.replied_at)-new Date(p.created_at))/HOUR,0)/rep.length:null;
