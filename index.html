@@ -53,7 +53,12 @@ tr.pick td.name{background:var(--okbg)}tr.sum td.c{height:14px}.free{background:
 <div id="app"></div>
 <script>
 const sb = supabase.createClient("https://eeezjlrplslqwnivrmhh.supabase.co",
-"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVlZXpqbHJwbHNscXduaXZybWhoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAwODA2NzYsImV4cCI6MjEwNTY1NjY3Nn0.IdChjbQiWKqWAPXPVGBUEmKZoNa0VR05Ly9cO4O8f5A");
+"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVlZXpqbHJwbHNscXduaXZybWhoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAwODA2NzYsImV4cCI6MjEwNTY1NjY3Nn0.IdChjbQiWKqWAPXPVGBUEmKZoNa0VR05Ly9cO4O8f5A", { global: { fetch: (url, opts={}) => {
+  const h = new Headers(opts.headers); if (PASS) h.set("x-pa-pass", btoa(String.fromCharCode(...new TextEncoder().encode(PASS))));
+  return fetch(url, { ...opts, headers: h });
+} } });
+// Mot de passe du lien : gardé seulement le temps de l'onglet ouvert, vérifié par la base.
+let PASS = ""; try { PASS = sessionStorage.getItem("pa_pass") || ""; } catch {}
 const $app = document.getElementById("app"), DAY = 864e5, HOUR = 36e5;
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const norm = s => (s||"").trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
@@ -71,7 +76,7 @@ let showHelp=false, tab="inbox", flt={mine:"all",status:"",city:"",q:""}, yearSt
 
 async function rpc(fn, args={}){
   const {data,error} = await sb.rpc(fn,{k:KEY,...args});
-  if (error) { alert("Erreur : "+error.message); throw error; }
+  if (error) { if (error.message==="mot de passe requis") askPassword(); else alert("Erreur : "+error.message); throw error; }
   return data;
 }
 async function load(){
@@ -170,12 +175,14 @@ function header(){
   return `<header><h1>Cohabite <b>planning</b></h1>
   ${t("inbox","À traiter",n)}${t("personnes","Inscrits")}${t("matchs","Matchs",matches.length)}${t("stats","Chiffres")}${t("calendrier","Calendrier")}
   <span style="flex:1"></span><label class="mut" title="Comment contacter les inscrits quand tu cliques sur un bouton de message">Contacter par <select id="chan">${Object.entries(CHAN).map(([k,v])=>`<option value="${k}" ${chan===k?"selected":""}>${v}</option>`).join("")}</select></label><span class="mut">${esc(who)||""}</span><button class="sec" id="help" title="Comment ça marche ?">?</button>
+  <button class="sec" id="setpw" title="Protéger ton lien par un mot de passe">🔒 Mot de passe</button>
   ${["personnes","calendrier"].includes(tab)?`<button class="sec" id="py">◀</button><b>${yearLabel()}</b><button class="sec" id="ny">▶</button>`:""}
   </header>${showHelp?helpBox():""}`;
 }
 function helpBox(){ return `<main style="padding-bottom:0"><div class="card" style="border-color:var(--co)"><b>Comment ça marche</b><ol style="margin:8px 0 0;padding-left:20px;line-height:1.7"><li>Quelqu'un s'inscrit sur cohabite.fr : sa fiche arrive ici toute seule, dans <b>À traiter</b>.</li><li>Clique <b>✉️ Répondre</b> : le message est prêt, il ne reste qu'à l'envoyer.</li><li>Ouvre <b>match possible</b> : si deux alternants ne sont jamais dans la ville en même temps, clique <b>✓ Valider ce match</b>.</li><li>Suis ensuite le match dans l'onglet <b>Matchs</b>, jusqu'au logement. Les statuts se mettent à jour tout seuls.</li></ol><div class="bar" style="margin:10px 0 0"><button class="sec" id="helpclose">Compris</button></div></div></main>`; }
 function bindHeader(){ const ch=document.getElementById("chan"); if(ch) ch.onchange=()=>{chan=ch.value; try{localStorage.setItem("pa_chan",chan)}catch(e){} render()};
   const h=document.getElementById("help"); if(h) h.onclick=()=>{showHelp=!showHelp;render()}; const hc=document.getElementById("helpclose"); if(hc) hc.onclick=()=>{showHelp=false;render()};
+  const sp=document.getElementById("setpw"); if(sp) sp.onclick=choosePassword;
   document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render()});
   const py=document.getElementById("py"); if(py){py.onclick=()=>{yearStart--;render()}; document.getElementById("ny").onclick=()=>{yearStart++;render()}}
 }
@@ -460,11 +467,29 @@ function renderStats(){
   const pg=document.getElementById("purge"); if(pg) pg.onclick=async()=>{ if(!confirm("Supprimer définitivement ces dossiers ?"))return; const n=await rpc("pa_purge",{months:24}); alert(n+" dossier(s) supprimé(s)."); await reload()};
 }
 
+function askPassword(){
+  const wrong = !!PASS; PASS = ""; try { sessionStorage.removeItem("pa_pass"); } catch {}
+  $app.innerHTML = `<form class="card login" id="pwf"><h1>Planning alternants</h1>${wrong?'<p style="color:var(--bad)">Mot de passe incorrect.</p>':""}
+    <p><input type="password" id="pw" placeholder="Mot de passe" autocomplete="current-password" required></p><button>Entrer</button></form>`;
+  document.getElementById("pwf").onsubmit = e => { e.preventDefault(); PASS = document.getElementById("pw").value;
+    try { sessionStorage.setItem("pa_pass", PASS); } catch {} location.reload(); };
+}
+function choosePassword(){
+  $app.innerHTML = `<form class="card login" id="npf"><h1>Choisir un mot de passe</h1><p class="mut">8 caractères minimum. Il sera demandé à chaque nouvelle ouverture de ton lien.</p>
+    <p><input type="password" id="np1" placeholder="Nouveau mot de passe" autocomplete="new-password" minlength="8" required></p>
+    <p><input type="password" id="np2" placeholder="Le même, pour vérifier" autocomplete="new-password" required></p>
+    <button>Enregistrer</button> <button type="button" class="sec" id="npx">Annuler</button></form>`;
+  document.getElementById("npx").onclick = () => render();
+  document.getElementById("npf").onsubmit = async e => { e.preventDefault(); const a = document.getElementById("np1").value;
+    if (a !== document.getElementById("np2").value) return alert("Les deux saisies sont différentes.");
+    await rpc("pa_set_password", { newpass: a }); PASS = a; try { sessionStorage.setItem("pa_pass", a); } catch {}
+    alert("Mot de passe enregistré."); render(); };
+}
 async function init(){
   const m = location.hash.match(/k=([a-f0-9]+)/);
   try { if (m) localStorage.setItem("pa_key", m[1]); KEY = m ? m[1] : localStorage.getItem("pa_key"); } catch { KEY = m && m[1]; }
   if (!KEY) { $app.innerHTML = '<div class="card login"><h1>Planning alternants</h1><p class="mut">Lien incomplet : ouvre le lien complet qui finit par <code>#k=…</code>.</p></div>'; return; }
-  try { await load(); } catch { $app.innerHTML = '<div class="card login"><h1>Lien invalide</h1><p class="mut">Ce lien n\'est pas le bon.</p></div>'; return; }
+  try { await load(); } catch (e) { if (e && e.message==="mot de passe requis") return; $app.innerHTML = '<div class="card login"><h1>Lien invalide</h1><p class="mut">Ce lien n\'est pas le bon.</p></div>'; return; }
   if(!pending().length) tab="personnes";
   render();
   window.addEventListener("focus", async()=>{ if(!draft){ await load(); render(); } });
