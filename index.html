@@ -173,7 +173,7 @@ function header(){
   document.title = (n?`(${n}) `:"")+"Planning alternants · Cohabite";
   const t=(k,l,b)=>`<button class="tab ${tab===k?"on":""}" data-tab="${k}">${l}${b?`<span class="badge">${b}</span>`:""}</button>`;
   return `<header><h1>Cohabite <b>planning</b></h1>
-  ${t("inbox","À traiter",n)}${t("personnes","Inscrits")}${t("matchs","Matchs",matches.length)}${t("stats","Chiffres")}${t("calendrier","Calendrier")}
+  ${t("inbox","À traiter",n)}${t("personnes","Inscrits")}${t("matchs","Matchs",matches.length)}${t("stats","Chiffres")}${t("calendrier","Calendrier")}${t("ecoles","Écoles")}
   <span style="flex:1"></span><label class="mut" title="Comment contacter les inscrits quand tu cliques sur un bouton de message">Contacter par <select id="chan">${Object.entries(CHAN).map(([k,v])=>`<option value="${k}" ${chan===k?"selected":""}>${v}</option>`).join("")}</select></label><span class="mut">${esc(who)||""}</span><button class="sec" id="help" title="Comment ça marche ?">?</button>
   <button class="sec" id="setpw" title="Protéger ton lien par un mot de passe">🔒 Mot de passe</button>
   ${["personnes","calendrier"].includes(tab)?`<button class="sec" id="py">◀</button><b>${yearLabel()}</b><button class="sec" id="ny">▶</button>`:""}
@@ -186,7 +186,7 @@ function bindHeader(){ const ch=document.getElementById("chan"); if(ch) ch.oncha
   document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render()});
   const py=document.getElementById("py"); if(py){py.onclick=()=>{yearStart--;render()}; document.getElementById("ny").onclick=()=>{yearStart++;render()}}
 }
-const render = () => ({inbox:renderInbox,personnes:renderPeople,calendrier:renderCal,matchs:renderMatches,stats:renderStats}[tab]||renderInbox)();
+const render = () => ({inbox:renderInbox,personnes:renderPeople,calendrier:renderCal,ecoles:renderSchools,matchs:renderMatches,stats:renderStats}[tab]||renderInbox)();
 
 /* ---------- Filtres communs ---------- */
 function visible(p){
@@ -437,6 +437,21 @@ function renderMatches(){
 /* ---------- Tableau de bord ---------- */
 function bars(entries){ const max=Math.max(1,...entries.map(e=>e[1])); return `<div class="bars">${entries.map(([l,n])=>`<div><span style="width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(l)}</span><i style="width:${Math.max(2,n/max*180)}px"></i><b>${n}</b></div>`).join("")||'<span class="mut">—</span>'}</div>`; }
 function count(arr,f){ const m={}; arr.forEach(x=>{const k=f(x)||"—"; m[k]=(m[k]||0)+1}); return Object.entries(m).sort((a,b)=>b[1]-a[1]); }
+/* ---------- Calendriers d'écoles : mémoire sans nom, conservée après suppression des fiches ---------- */
+async function renderSchools(){
+  const list = await rpc("pa_calendars");
+  if (tab !== "ecoles") return;
+  const fr = t => new Date(t).toLocaleDateString("fr-FR",{day:"numeric",month:"short",timeZone:"UTC"});
+  const periods = weeks => { const out=[]; for (const t of weeks.map(w=>Date.parse(w)).sort((a,b)=>a-b)) {
+      const l=out[out.length-1]; if (l && t-l[1]===7*DAY) l[1]=t; else out.push([t,t]); }
+    return out.map(([a,b])=>fr(a)+" au "+fr(b+4*DAY)).join(" ; "); };
+  const groups = new Map(); for (const c of list) { const k=c.school_key+"|"+c.city_key; if(!groups.has(k)) groups.set(k,[]); groups.get(k).push(c); }
+  $app.innerHTML = header()+`<main><p class="mut">Calendrier de chaque école, par promo et par année, sans aucun nom. Il reste même si la fiche est supprimée. Périodes : semaines à l'école.</p>
+    ${[...groups.values()].map(g=>`<div class="card" style="margin-bottom:12px"><b>${esc(g[0].school)}</b> <span class="mut">· ${esc(g[0].city)}</span>
+      ${g.map(c=>`<div style="margin-top:10px"><b>${c.promo?"Promo "+esc(c.promo):"Promo non précisée"}</b> · ${c.academic_year}-${c.academic_year+1} · ${c.weeks.length} sem.${c.reliable?"":" · <b>à confirmer</b>"}<br><span class="mut">${periods(c.weeks)}</span></div>`).join("")}</div>`).join("")
+    || '<div class="card">Aucun calendrier enregistré.</div>'}</main>`;
+  bindHeader();
+}
 function renderStats(){
   const rep=people.filter(p=>p.replied_at); const avgH=rep.length?rep.reduce((s,p)=>s+(new Date(p.replied_at)-new Date(p.created_at))/HOUR,0)/rep.length:null;
   const wk=[]; const m0=mondayOf(new Date()); for(let i=7;i>=0;i--){const a=addW(m0,-i), b=addW(a,1); wk.push([a.toLocaleDateString("fr-FR",{day:"2-digit",month:"2-digit"}),people.filter(p=>{const t=new Date(p.created_at);return t>=a&&t<b}).length])}
